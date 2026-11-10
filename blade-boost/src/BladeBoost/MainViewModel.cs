@@ -218,6 +218,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 LogOnce("recording performance", ex);
             }
 
+            // Off unless %LOCALAPPDATA%\BladeBoost\trace.on exists. Never throws.
+            ThermalTrace.Add(reading, _curve.Target, _lastState?.FanRpm ?? 0);
+
             Ui(() => ShowReading(reading, memory, state));
 
             try
@@ -315,10 +318,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         LaptopModeText = $"Razer mode: {state.Mode}";
     }
 
+    /// <summary>How far below the cutout the chip must fall before the cutout clears.</summary>
+    private const int SafetyClearMargin = 15;
+
+    /// <summary>And how long it has to stay down there. Sensor ticks, one a second.</summary>
+    private const int SafetyClearTicks = 60;
+
+    private int _safetyCoolTicks;
+
     /// <summary>With manual fans, jump to full speed if the CPU or GPU gets too hot.</summary>
     private void CheckSafety(SensorReading r)
     {
-        if (!_manualFansActive || _safetyTriggered)
+        // Once it has tripped, the only job left is working out when to let go.
+        if (_safetyTriggered)
+        {
+            ClearSafetyWhenCool(r);
+            return;
+        }
+        if (!_manualFansActive)
         {
             return;
         }
@@ -347,11 +364,61 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Lets the over-temperature cutout go once the chip has genuinely cooled.
+    ///
+    /// Without this the cutout was a one-way latch. It fired on a one second turbo
+    /// spike, set the fans to maximum, took the curve out of the loop, and nothing
+    /// ever put it back: the flag was only cleared by applying a performance mode or
+    /// starting Game Mode. On 8 Nov 2026 it tripped at 18:57:39 and the fans stayed
+    /// locked at 5,200 RPM for 26 minutes over a 43C chip drawing 12 W.
+    ///
+    /// It wants a real margin held for a real length of time, so the fans cannot
+    /// hunt around the trip point, and an unreadable sensor is never read as
+    /// evidence of cooling.
+    /// </summary>
+    private void ClearSafetyWhenCool(SensorReading r)
+    {
+        // Something with a better claim has the fans. Leave the cutout where it is
+        // and let whoever owns them deal with it.
+        if (IsGameModeActive || ManualFans || _appliedMode == PerformanceMode.Custom)
+        {
+            _safetyCoolTicks = 0;
+            return;
+        }
+
+        // A sensor we cannot read is not a cool sensor.
+        var cpuCool = r.CpuTemp.HasValue && r.CpuTemp.Value <= _settings.SafetyCpuTemp - SafetyClearMargin;
+        var gpuCool = r.GpuTemp.HasValue && r.GpuTemp.Value <= _settings.SafetyGpuTemp - SafetyClearMargin;
+        if (!cpuCool || !gpuCool)
+        {
+            _safetyCoolTicks = 0;
+            return;
+        }
+
+        if (++_safetyCoolTicks < SafetyClearTicks)
+        {
+            return;
+        }
+        _safetyCoolTicks = 0;
+        _safetyTriggered = false;
+
+        // The fans are physically at maximum, but _curveApplied reads 0. A curve
+        // target of 0 would match that, DriveCurve would skip the write, and they
+        // would stay at maximum. -1 matches no target, so the next tick must write.
+        _curveApplied = -1;
+
+        Log.Write($"Safety: cleared, {SafetyClearMargin}C below the cutout for "
+            + $"{SafetyClearTicks}s, the fan curve has the fans again");
+        Ui(() => StatusText = "Safety: cleared, the fan curve has the fans again.");
+    }
+
+    /// <summary>
     /// Moves the fans to whatever the curve asks for. Runs once a second.
     ///
     /// It stands aside for anything with a better claim on the fans: an explicit
-    /// manual speed, Game Mode, and above all the safety cutout, which latches at
-    /// maximum and must never be wound back down by a curve.
+    /// manual speed, Game Mode, and above all the safety cutout, which holds the
+    /// fans at maximum until <see cref="ClearSafetyWhenCool"/> decides the chip has
+    /// cooled. The curve must never wind it back down before then.
     /// </summary>
     private void DriveCurve(SensorReading r)
     {

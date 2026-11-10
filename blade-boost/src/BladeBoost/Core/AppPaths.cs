@@ -15,6 +15,12 @@ internal static class AppPaths
     public static string LogFile => Path.Combine(Folder, "log.txt");
     public static string Reports => Path.Combine(Folder, "reports");
 
+    /// <summary>Create this file to start the thermal trace, delete it to stop.</summary>
+    public static string TraceFlag => Path.Combine(Folder, "trace.on");
+
+    /// <summary>One CSV line per sensor tick while the trace is on.</summary>
+    public static string TraceFile => Path.Combine(Folder, "trace.csv");
+
     public static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     public static void EnsureFolder() => Directory.CreateDirectory(Folder);
