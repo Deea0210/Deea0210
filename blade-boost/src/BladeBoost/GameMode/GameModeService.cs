@@ -98,9 +98,17 @@ public sealed class GameModeService
         if (options.GamingPerformanceMode && laptop != null)
         {
             var state = laptop.ReadState();
-            if (state != null && state.Mode != PerformanceMode.Gaming)
+            // Record what we found BEFORE deciding whether to change it. This used to
+            // sit inside the test below, so starting Game Mode on a laptop that was
+            // ALREADY in Gaming recorded nothing, Restore had nothing to put back,
+            // and it stayed in Gaming with raised power limits for hours: ten of them
+            // on 8 Nov 2026, and the same on 2, 3 and 7 Nov.
+            if (state != null)
             {
                 snapshot.PreviousRazerState ??= state;
+            }
+            if (state != null && state.Mode != PerformanceMode.Gaming)
+            {
                 var fans = settings.ManualFans ? settings.FanRpm : 0;
                 Note(laptop.Apply(PerformanceMode.Gaming, fans, BoostLevel.High, BoostLevel.High)
                     ? "Razer performance mode → Gaming"
@@ -268,6 +276,12 @@ public sealed class GameModeService
             Note(laptop.Apply(previous.Mode, fans, ParseBoost(settings.CpuBoost), ParseBoost(settings.GpuBoost))
                 ? $"Razer performance mode → {previous.Mode}"
                 : "Couldn't restore the Razer performance mode");
+        }
+        else if (laptop != null)
+        {
+            // This used to skip in silence, which is what hid the bug in Start for a
+            // week: nothing recorded, nothing put back, and no trace of either.
+            Note("No previous Razer performance mode was recorded, leaving it alone");
         }
 
         Snapshot.Delete();
