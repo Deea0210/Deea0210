@@ -64,7 +64,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _purgeStandby = _settings.PurgeStandbyMemory;
         _trimAppMemory = _settings.TrimAppMemory;
         _recordPerformance = _settings.RecordPerformance;
-        _openReportWhenDone = _settings.OpenReportWhenDone;
         _isGameModeActive = GameModeService.IsActive;
 
         ApplyCommand = new RelayCommand(() => _ = ApplyPerformanceAsync(), () => IsLaptopConnected && !IsBusy);
@@ -608,7 +607,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (options.GamingPerformanceMode && _laptop != null)
         {
             _appliedMode = PerformanceMode.Gaming;
-            _manualFansActive = ManualFans;
+            // Game Mode now puts the fans into manual at the last speed you set, so
+            // both the UI toggle and the temperature safety have to know it:
+            // _manualFansActive is what gates the cutout, and it used to copy
+            // whatever the UI happened to say.
+            _manualFansActive = true;
+            ManualFans = true;
             _safetyTriggered = false;
             Mode = PerformanceMode.Gaming;
         }
@@ -651,13 +655,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var report = await Task.Run(() => _recorder.Stop());
         if (report != null)
         {
+            // Saved, not opened. The report is reached with the "See game session
+            // report" button, so Restore no longer throws a browser window at you.
             GameModeLog.Add("Performance report saved: " + System.IO.Path.GetFileName(report));
             OnPropertyChanged(nameof(LastReportPath));
             CommandManager.InvalidateRequerySuggested();
-            if (OpenReportWhenDone)
-            {
-                OpenUrl(report);
-            }
         }
         StatusText = "Restored. Everything is back to how it was.";
         IsBusy = false;
@@ -692,7 +694,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _settings.PurgeStandbyMemory = PurgeStandby;
         _settings.TrimAppMemory = TrimAppMemory;
         _settings.RecordPerformance = RecordPerformance;
-        _settings.OpenReportWhenDone = OpenReportWhenDone;
         foreach (var s in Services)
         {
             _settings.Services[s.Key] = s.IsChecked;
@@ -1068,7 +1069,4 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private bool _recordPerformance;
     public bool RecordPerformance { get => _recordPerformance; set => Set(ref _recordPerformance, value); }
-
-    private bool _openReportWhenDone;
-    public bool OpenReportWhenDone { get => _openReportWhenDone; set => Set(ref _openReportWhenDone, value); }
 }

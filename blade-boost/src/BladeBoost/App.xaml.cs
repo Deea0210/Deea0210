@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -42,14 +43,33 @@ public partial class App : Application
             args.SetObserved();
         };
 
-        Log.Write("BladeBoost started");
+        // The tray icon is what keeps BladeBoost alive, so the app must not quit just
+        // because no window is open - which is exactly the case when it starts with
+        // --tray. MainWindow.ShutdownOnce() now ends the app explicitly instead.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+        // --tray: go straight to the notification area and never show the window.
+        // This replaces the launcher's old trick of starting the exe with a minimised
+        // STARTUPINFO and then hunting for its window to call ShowWindow on, which
+        // left a minimised window WPF had never laid out - it drew blank when clicked.
+        var startInTray = e.Args.Any(a =>
+            a.Equals("--tray", StringComparison.OrdinalIgnoreCase) ||
+            a.Equals("-tray", StringComparison.OrdinalIgnoreCase) ||
+            a.Equals("/tray", StringComparison.OrdinalIgnoreCase));
+
+        Log.Write(startInTray
+            ? "BladeBoost started (--tray: straight to the notification area)"
+            : "BladeBoost started");
         base.OnStartup(e);
 
         try
         {
             var window = new MainWindow();
             MainWindow = window;
-            window.Show();
+            if (!startInTray)
+            {
+                window.Show();
+            }
         }
         catch (Exception ex)
         {

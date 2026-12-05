@@ -107,11 +107,16 @@ public sealed class GameModeService
             {
                 snapshot.PreviousRazerState ??= state;
             }
-            if (state != null && state.Mode != PerformanceMode.Gaming)
+            // Apply even when the laptop is ALREADY in Gaming. Game Mode now also puts
+            // the fans into manual at the last speed you set, and the old "only if the
+            // mode is different" test skipped the fans entirely in that case.
+            if (state != null)
             {
-                var fans = settings.ManualFans ? settings.FanRpm : 0;
+                // Manual, always: passing 0 would hand the fans back to the laptop.
+                // Apply() clamps to the model's own range, so the stored value is safe.
+                var fans = settings.FanRpm > 0 ? settings.FanRpm : laptop.Model.FanMax;
                 Note(laptop.Apply(PerformanceMode.Gaming, fans, BoostLevel.High, BoostLevel.High)
-                    ? "Razer performance mode → Gaming"
+                    ? $"Razer performance mode → Gaming, fans manual at {fans:N0} RPM"
                     : "Couldn't switch the Razer performance mode");
             }
         }

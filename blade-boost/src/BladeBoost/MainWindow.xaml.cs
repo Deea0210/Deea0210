@@ -30,12 +30,15 @@ public partial class MainWindow : Window
         _trayIcon.ContextMenuStrip.Items.Add("Exit (fans back to automatic)", null, (_, _) => Close());
         _trayIcon.DoubleClick += (_, _) => ShowFromTray();
 
-        Loaded += (_, _) => _viewModel.Start();
         StateChanged += OnStateChanged;
         Closing += OnClosing;
 
         // Windows is logging off or shutting down: hand the fans back to the laptop.
         Application.Current.SessionEnding += (_, _) => ShutdownOnce();
+
+        // Deliberately NOT on Loaded. With --tray the window is never shown, so Loaded
+        // never fires, and fan control and the temperature safety would never start.
+        _viewModel.Start();
     }
 
     private static System.Drawing.Icon LoadIcon()
@@ -90,5 +93,8 @@ public partial class MainWindow : Window
         _viewModel.Dispose();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
+        // ShutdownMode is OnExplicitShutdown now, so closing the window is not enough
+        // on its own - without this, Exit would leave the process running invisibly.
+        Application.Current?.Shutdown();
     }
 }
